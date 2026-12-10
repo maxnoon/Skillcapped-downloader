@@ -1337,7 +1337,7 @@
   }
   /* Lesson URLs are /{game}/browse/all/{courseId}/{videoId} since the
      2026 redesign — the last segment is the video id. */
-  var BROWSE_LESSON_RE = /\/browse\/all\/[a-z0-9]+\/([a-z0-9]+)/i;
+  var BROWSE_LESSON_RE = /\/browse\/all\/([a-z0-9]+)\/[a-z0-9]+/i;
   function getVideoIdFromUrl() {
     var m = window.location.pathname.match(BROWSE_LESSON_RE);
     if (m) return m[1];

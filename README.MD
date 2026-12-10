@@ -582,7 +582,7 @@ Skill-Capped replaced its `data-name`-attribute markup with hashed CSS-in-JS cla
 ## v12.4 — Downloads, New Browse URLs & Course Cards
 
 * **Downloads fixed** — downloads now use the video currently playing in the overlay instead of the one it was opened with, so MP4/TS downloads, the copied M3U8 URL and quality switching all follow in-place episode swaps. The saved filename is the current episode's title
-* **New lesson URLs** — lessons now live at `/{game}/browse/all/{courseId}/{videoId}`; the video id is read from the last segment, and these URLs count as video pages in `isVideoPage()`
+* **New lesson URLs** — lessons now live at `/{game}/browse/all/{videoId}/{courseId}`; the video id is read from the first segment, and these URLs count as video pages in `isVideoPage()`
 * **Course-card Watch buttons** — browse cards are now `<button>`s inside `div[data-course-uuid]` with no video id, so the inline **Watch** button opens the course's first lesson and launches the player once the lesson URL resolves. Direct lesson links (`a[href*="/browse/all/"]`, excluding the hero carousel) still get a Watch/Resume/Watched button with the video id from the href
 * **Modal dismissal** — the popup is closed through its own Close button with a dispatched bubbling `MouseEvent` so React's handler receives it, falling back to removing it
 * Floating resume bar moved right so it no longer overlaps the site's header
