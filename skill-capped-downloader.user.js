@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        Skill-Capped Video Downloader
 // @namespace   http://tampermonkey.net/
-// @version     12.0
+// @version     12.4
 // @description Adapted to Skill-Capped's 2026 site redesign (data-name attributes replaced with hashed CSS-in-JS classes and new syllabus/course-card markup): floating mini-player bar, glassmorphic overlay, rich episode sidebar, keyboard shortcuts HUD, quality/speed controls, PiP, bulk download, resume — all in a cohesive dark UI.
 // @author      Max
 // @match       https://www.skill-capped.com/*
@@ -12,26 +12,26 @@
 // ==/UserScript==
 
 (function () {
-  "use strict";
+  'use strict';
 
   /* ─────────────────────────────────────────────
      CONFIG
   ───────────────────────────────────────────── */
-  var CDN = "https://d13z5uuzt1wkbz.cloudfront.net";
+  var CDN = 'https://d13z5uuzt1wkbz.cloudfront.net';
   var CONCURRENCY = 6;
   var MAX_RETRIES = 2;
   var AUTONEXT_DELAY = 5;
   var SPEEDS = [0.75, 1, 1.25, 1.5, 2];
   var QUALITIES = [
-    { res: "2500", label: "1080p" },
-    { res: "1500", label: "720p" },
-    { res: "1000", label: "480p" },
+    { res: '2500', label: '1080p' },
+    { res: '1500', label: '720p' },
+    { res: '1000', label: '480p' },
   ];
   var currentRes = (function () {
     try {
-      return localStorage.getItem("sc-quality") || "2500";
+      return localStorage.getItem('sc-quality') || '2500';
     } catch (e) {
-      return "2500";
+      return '2500';
     }
   })();
 
@@ -39,9 +39,9 @@
      STYLES
   ───────────────────────────────────────────── */
   function injectStyles() {
-    if (document.getElementById("sc-dl-styles")) return;
-    var s = document.createElement("style");
-    s.id = "sc-dl-styles";
+    if (document.getElementById('sc-dl-styles')) return;
+    var s = document.createElement('style');
+    s.id = 'sc-dl-styles';
     s.textContent = `
       :root {
         --sc-bg0: #0d0d0f;
@@ -69,7 +69,7 @@
       .sc-fab {
         position: fixed;
         top: 14px;
-        left: 50px;
+        left: 280px;
         z-index: 2147483647;
         display: flex;
         align-items: center;
@@ -841,17 +841,29 @@
   }
   function dismissModal() {
     var bg = document.querySelector('[data-name="Modal Background"]');
-    if (bg) bg.remove();
+    if (!bg) return;
+    var btn = bg.querySelector(
+      'button[aria-label*="Close"], button[aria-label*="Closing"]',
+    );
+    if (btn)
+      btn.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true }),
+      );
+    else bg.remove();
   }
   function hijackSyllabusButtons() {
     var rows = document.querySelectorAll(LESSON_ROW_SEL);
     for (var i = 0; i < rows.length; i++) {
       if (rows[i].dataset.scHijacked) continue;
-      rows[i].dataset.scHijacked = "true";
+      rows[i].dataset.scHijacked = 'true';
       (function (btn) {
         btn.addEventListener(
-          "click",
+          'click',
           function (e) {
+            /* Synthetic clicks (card.click()) are dispatched internally to
+               sync the site's own state/navigation and must pass through
+               untouched — only real user clicks are isTrusted. */
+            if (!e.isTrusted) return;
             var info = parseLessonRow(btn);
             if (!info.id) return; // let site handle it
             e.preventDefault();
@@ -874,74 +886,74 @@
     }
   }
   function loadFloat(k, def) {
-    var v = parseFloat(load(k, ""));
+    var v = parseFloat(load(k, ''));
     return isNaN(v) ? def : v;
   }
 
   function savePos(id, t) {
-    store("sc-pos-" + id, t);
+    store('sc-pos-' + id, t);
   }
   function getPos(id) {
-    return loadFloat("sc-pos-" + id, 0);
+    return loadFloat('sc-pos-' + id, 0);
   }
   function clearPos(id) {
-    store("sc-pos-" + id, null);
+    store('sc-pos-' + id, null);
   }
   function markWatched(id) {
-    store("sc-done-" + id, "1");
+    store('sc-done-' + id, '1');
   }
   function isWatched(id) {
-    return load("sc-done-" + id, "") === "1";
+    return load('sc-done-' + id, '') === '1';
   }
   function mapTitle(t, id) {
-    if (t && id) store("sc-tid-" + sanitize(t), id);
+    if (t && id) store('sc-tid-' + sanitize(t), id);
   }
   function idFromTitle(t) {
-    return load("sc-tid-" + sanitize(t), null);
+    return load('sc-tid-' + sanitize(t), null);
   }
   function getSavedSpeed() {
-    return loadFloat("sc-speed", 1);
+    return loadFloat('sc-speed', 1);
   }
   function saveSpeed(s) {
-    store("sc-speed", s);
+    store('sc-speed', s);
   }
   function getSavedVol() {
-    return loadFloat("sc-vol", 1);
+    return loadFloat('sc-vol', 1);
   }
   function saveVol(v) {
-    store("sc-vol", v);
+    store('sc-vol', v);
   }
   function getAutoNext() {
-    return load("sc-autonext", "1") !== "0";
+    return load('sc-autonext', '1') !== '0';
   }
   function saveAutoNext(v) {
-    store("sc-autonext", v ? "1" : "0");
+    store('sc-autonext', v ? '1' : '0');
   }
 
   function sanitize(n) {
     return (
-      (n || "")
-        .replace(/[<>:"/\\|?*\x00-\x1f]/g, "")
+      (n || '')
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
         .trim()
-        .substring(0, 100) || "video"
+        .substring(0, 100) || 'video'
     );
   }
   function formatTime(sec) {
-    if (!sec || isNaN(sec)) return "0:00";
+    if (!sec || isNaN(sec)) return '0:00';
     var h = Math.floor(sec / 3600),
       m = Math.floor((sec % 3600) / 60),
       s = Math.floor(sec % 60);
     return h > 0
-      ? h + ":" + (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s
-      : m + ":" + (s < 10 ? "0" : "") + s;
+      ? h + ':' + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s
+      : m + ':' + (s < 10 ? '0' : '') + s;
   }
   function formatMB(b) {
     return (b / 1048576).toFixed(1);
   }
   function formatEta(sec) {
-    if (sec < 60) return sec + "s";
+    if (sec < 60) return sec + 's';
     return (
-      Math.floor(sec / 60) + "m" + (sec % 60 < 10 ? "0" : "") + (sec % 60) + "s"
+      Math.floor(sec / 60) + 'm' + (sec % 60 < 10 ? '0' : '') + (sec % 60) + 's'
     );
   }
 
@@ -951,19 +963,19 @@
   function gmFetch(url, type) {
     return new Promise(function (resolve, reject) {
       GM_xmlhttpRequest({
-        method: "GET",
+        method: 'GET',
         url: url,
-        responseType: type || "text",
+        responseType: type || 'text',
         onload: function (r) {
           r.status >= 200 && r.status < 300
             ? resolve(r.response)
-            : reject(new Error("HTTP " + r.status));
+            : reject(new Error('HTTP ' + r.status));
         },
         onerror: function () {
-          reject(new Error("Network error"));
+          reject(new Error('Network error'));
         },
         ontimeout: function () {
-          reject(new Error("Timeout"));
+          reject(new Error('Timeout'));
         },
       });
     });
@@ -1006,7 +1018,7 @@
     function ok(data) {
       var n = performance.now(),
         len =
-          typeof data === "string"
+          typeof data === 'string'
             ? data.length
             : data
               ? data.byteLength || 0
@@ -1023,15 +1035,15 @@
       st.loading.end = performance.now();
       cb.onError({ code: c, text: t }, ctx, null);
     }
-    if (url.indexOf("blob:") === 0) {
+    if (url.indexOf('blob:') === 0) {
       var xhr = new XMLHttpRequest();
-      xhr.open("GET", url);
-      xhr.responseType = ctx.responseType || "";
+      xhr.open('GET', url);
+      xhr.responseType = ctx.responseType || '';
       xhr.onload = function () {
         ok(xhr.response);
       };
       xhr.onerror = function () {
-        fail(0, "XHR error");
+        fail(0, 'XHR error');
       };
       xhr.send();
       self._c = {
@@ -1041,9 +1053,9 @@
       };
       return;
     }
-    var rt = ctx.responseType === "arraybuffer" ? "arraybuffer" : "text";
+    var rt = ctx.responseType === 'arraybuffer' ? 'arraybuffer' : 'text';
     var req = GM_xmlhttpRequest({
-      method: "GET",
+      method: 'GET',
       url: url,
       responseType: rt,
       onprogress: function (p) {
@@ -1054,10 +1066,10 @@
       onload: function (r) {
         r.status >= 200 && r.status < 300
           ? ok(r.response)
-          : fail(r.status, "HTTP " + r.status);
+          : fail(r.status, 'HTTP ' + r.status);
       },
       onerror: function () {
-        fail(0, "Network error");
+        fail(0, 'Network error');
       },
       ontimeout: function () {
         st.loading.end = performance.now();
@@ -1072,7 +1084,7 @@
   };
 
   function getHls() {
-    return typeof Hls !== "undefined" ? Hls : null;
+    return typeof Hls !== 'undefined' ? Hls : null;
   }
 
   /* ─────────────────────────────────────────────
@@ -1080,26 +1092,26 @@
   ───────────────────────────────────────────── */
   var playlistCache = {};
   function playlistUrl(id, res) {
-    return CDN + "/" + id + "/HIDDEN" + (res || currentRes) + ".m3u8";
+    return CDN + '/' + id + '/HIDDEN' + (res || currentRes) + '.m3u8';
   }
 
   function fetchPlaylist(videoId, res) {
     var r = res || currentRes,
-      key = videoId + "-" + r;
+      key = videoId + '-' + r;
     if (playlistCache[key]) return Promise.resolve(playlistCache[key]);
     var pu = playlistUrl(videoId, r);
-    return gmFetch(pu, "text").then(function (text) {
-      var lines = text.split("\n"),
+    return gmFetch(pu, 'text').then(function (text) {
+      var lines = text.split('\n'),
         urls = [],
         dur = 0,
         resolved = [];
       for (var i = 0; i < lines.length; i++) {
         var l = lines[i].trim();
-        if (l.indexOf("#EXTINF:") === 0) {
-          var d = parseFloat(l.replace("#EXTINF:", "").split(",")[0]);
+        if (l.indexOf('#EXTINF:') === 0) {
+          var d = parseFloat(l.replace('#EXTINF:', '').split(',')[0]);
           if (!isNaN(d)) dur += d;
           resolved.push(l);
-        } else if (l && l.charAt(0) !== "#") {
+        } else if (l && l.charAt(0) !== '#') {
           var abs = new URL(l, pu).href;
           urls.push(abs);
           resolved.push(abs);
@@ -1108,7 +1120,7 @@
       var result = {
         urls: urls,
         duration: dur,
-        m3u8Text: resolved.join("\n"),
+        m3u8Text: resolved.join('\n'),
         res: r,
       };
       playlistCache[key] = result;
@@ -1143,7 +1155,7 @@
     return new Promise(function (resolve) {
       var a = 0;
       function go() {
-        gmFetch(url, "arraybuffer")
+        gmFetch(url, 'arraybuffer')
           .then(resolve)
           .catch(function () {
             if (++a <= retries) setTimeout(go, 300 * a);
@@ -1203,7 +1215,7 @@
   }
 
   function saveBlob(blob, name) {
-    var a = document.createElement("a");
+    var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
     document.body.appendChild(a);
@@ -1216,10 +1228,10 @@
 
   var muxReady = false;
   function loadMux(cb) {
-    if (muxReady && typeof unsafeWindow !== "undefined" && unsafeWindow.muxjs)
+    if (muxReady && typeof unsafeWindow !== 'undefined' && unsafeWindow.muxjs)
       return cb(true);
-    var s = document.createElement("script");
-    s.src = "https://cdn.jsdelivr.net/npm/mux.js@7.0.3/dist/mux.min.js";
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/mux.js@7.0.3/dist/mux.min.js';
     s.onload = function () {
       muxReady = true;
       cb(true);
@@ -1230,26 +1242,26 @@
     document.head.appendChild(s);
   }
   function getMux() {
-    if (typeof unsafeWindow !== "undefined" && unsafeWindow.muxjs)
+    if (typeof unsafeWindow !== 'undefined' && unsafeWindow.muxjs)
       return unsafeWindow.muxjs;
-    if (typeof muxjs !== "undefined") return muxjs;
+    if (typeof muxjs !== 'undefined') return muxjs;
     return null;
   }
   function convertToMp4(tsBlob, onStatus) {
     return new Promise(function (resolve, reject) {
-      onStatus("Loading converter…");
+      onStatus('Loading converter…');
       loadMux(function (ok) {
-        if (!ok) return reject(new Error("mux.js failed to load"));
+        if (!ok) return reject(new Error('mux.js failed to load'));
         var lib = getMux();
-        if (!lib || !lib.mp4) return reject(new Error("mux.js not available"));
-        onStatus("Reading video data…");
+        if (!lib || !lib.mp4) return reject(new Error('mux.js not available'));
+        onStatus('Reading video data…');
         var reader = new FileReader();
         reader.onload = function () {
           var tsData = new Uint8Array(reader.result);
-          onStatus("Remuxing to MP4…");
+          onStatus('Remuxing to MP4…');
           var transmuxer = new lib.mp4.Transmuxer(),
             outputChunks = [];
-          transmuxer.on("data", function (segment) {
+          transmuxer.on('data', function (segment) {
             var combined = new Uint8Array(
               segment.initSegment.byteLength + segment.data.byteLength,
             );
@@ -1257,16 +1269,16 @@
             combined.set(segment.data, segment.initSegment.byteLength);
             outputChunks.push(combined);
           });
-          transmuxer.on("done", function () {
+          transmuxer.on('done', function () {
             if (!outputChunks.length)
-              return reject(new Error("Transmuxer produced no output"));
-            resolve(new Blob(outputChunks, { type: "video/mp4" }));
+              return reject(new Error('Transmuxer produced no output'));
+            resolve(new Blob(outputChunks, { type: 'video/mp4' }));
           });
           transmuxer.push(tsData);
           transmuxer.flush();
         };
         reader.onerror = function () {
-          reject(new Error("Failed to read TS data"));
+          reject(new Error('Failed to read TS data'));
         };
         reader.readAsArrayBuffer(tsBlob);
       });
@@ -1276,7 +1288,7 @@
   /* ─────────────────────────────────────────────
      PAGE DETECTION
   ───────────────────────────────────────────── */
-  var LESSON_ROW_SEL = "button[data-syllabus-lesson-row]";
+  var LESSON_ROW_SEL = 'button[data-syllabus-lesson-row]';
 
   /* Video ids show up embedded in thumbnail URLs in two shapes:
        .../posters/{migration-folder}/{id}.jpg
@@ -1292,16 +1304,16 @@
   /* Lesson rows no longer expose title/id via dedicated attributes — both
      are parsed from the row's aria-label and thumbnail src instead. */
   function parseLessonRow(btn) {
-    var label = btn.getAttribute("aria-label") || "";
+    var label = btn.getAttribute('aria-label') || '';
     var m = label.match(
-      /^Lesson\s+\d+:\s*([\s\S]+?),\s*(\d{1,2}:\d{2})\.\s*(Current\s+)?/i,
+      /^Lesson\s+\d+:\s*([\s\S]+?),\s*(\d{1,2}(?::\d{2}){1,2})\.\s*(Current\s+)?/i,
     );
-    var title = m ? m[1].trim() : (btn.textContent || "").trim();
-    var img = btn.querySelector("img");
+    var title = m ? m[1].trim() : (btn.textContent || '').trim();
+    var img = btn.querySelector('img');
     return {
       id: img ? extractVideoIdFromImgSrc(img.src) : null,
-      title: sanitize(title) || "Video",
-      current: btn.getAttribute("aria-current") === "step",
+      title: sanitize(title) || 'Video',
+      current: btn.getAttribute('aria-current') === 'step',
       el: btn,
     };
   }
@@ -1323,8 +1335,13 @@
     }
     return null;
   }
+  /* Lesson URLs are /{game}/browse/all/{courseId}/{videoId} since the
+     2026 redesign — the last segment is the video id. */
+  var BROWSE_LESSON_RE = /\/browse\/all\/[a-z0-9]+\/([a-z0-9]+)/i;
   function getVideoIdFromUrl() {
-    var m = window.location.pathname.match(/\/course\/([a-z0-9]+)/i);
+    var m = window.location.pathname.match(BROWSE_LESSON_RE);
+    if (m) return m[1];
+    m = window.location.pathname.match(/\/course\/([a-z0-9]+)/i);
     if (m) return m[1];
     m = window.location.pathname.match(/\/commentaries\/([a-z0-9]+)/i);
     if (m) return m[1];
@@ -1336,9 +1353,11 @@
   function isVideoPage() {
     return (
       !!document.querySelector('[data-player-object="true"]') ||
-      /\/commentaries\/[a-z0-9]+/i.test(window.location.pathname)
+      /\/commentaries\/[a-z0-9]+/i.test(window.location.pathname) ||
+      BROWSE_LESSON_RE.test(window.location.pathname)
     );
   }
+
   function getVideoTitle() {
     var cur = document.querySelector(LESSON_ROW_SEL + '[aria-current="step"]');
     if (cur) {
@@ -1349,19 +1368,19 @@
     if (h2 && h2.textContent.trim()) return sanitize(h2.textContent.trim());
     /* Commentary pages have no syllabus/heading element — fall back to
        the tab title (SPA sets it to the video/commentary name). */
-    var docTitle = (document.title || "").split(/\s[|–-]\s/)[0].trim();
+    var docTitle = (document.title || '').split(/\s[|–-]\s/)[0].trim();
     if (docTitle && !/skill.?capped/i.test(docTitle)) return sanitize(docTitle);
     return null;
   }
   function getCourseTitle() {
     var h2 = document.querySelector('[data-course-position="true"] + h2');
-    return h2 ? h2.textContent.trim() : "";
+    return h2 ? h2.textContent.trim() : '';
   }
   function getAdjacentVideo(offset) {
     var rows = document.querySelectorAll(LESSON_ROW_SEL),
       idx = -1;
     for (var i = 0; i < rows.length; i++) {
-      if (rows[i].getAttribute("aria-current") === "step") {
+      if (rows[i].getAttribute('aria-current') === 'step') {
         idx = i;
         break;
       }
@@ -1393,13 +1412,13 @@
   function toast(parent, text, small, dur) {
     // remove existing toasts of same type
     var existing = parent.querySelectorAll(
-      small ? ".sc-toast-sm" : ".sc-toast",
+      small ? '.sc-toast-sm' : '.sc-toast',
     );
     existing.forEach(function (e) {
       e.remove();
     });
-    var t = document.createElement("div");
-    t.className = small ? "sc-toast-sm" : "sc-toast";
+    var t = document.createElement('div');
+    t.className = small ? 'sc-toast-sm' : 'sc-toast';
     t.textContent = text;
     parent.appendChild(t);
     setTimeout(
@@ -1414,8 +1433,8 @@
      EPISODE SIDEBAR BUILDER
   ───────────────────────────────────────────── */
   function buildSidebar(activeId, onSwitch) {
-    var sidebar = document.createElement("div");
-    sidebar.className = "sc-sidebar";
+    var sidebar = document.createElement('div');
+    sidebar.className = 'sc-sidebar';
 
     var cards = document.querySelectorAll(LESSON_ROW_SEL);
     var total = cards.length,
@@ -1423,12 +1442,12 @@
     var epData = [];
     for (var i = 0; i < cards.length; i++) {
       var rowInfo = parseLessonRow(cards[i]);
-      var title = rowInfo.title || "Episode " + (i + 1);
+      var title = rowInfo.title || 'Episode ' + (i + 1);
       var vid = rowInfo.id || idFromTitle(title) || null;
       if (vid) mapTitle(title, vid);
       var watched = vid ? isWatched(vid) : false;
       var pos = vid ? getPos(vid) : 0;
-      var dur = vid ? loadFloat("sc-dur-" + vid, 0) : 0;
+      var dur = vid ? loadFloat('sc-dur-' + vid, 0) : 0;
       if (watched) watchedCount++;
       epData.push({
         idx: i + 1,
@@ -1443,42 +1462,42 @@
 
     /* Allow external code to highlight the active card */
     sidebar._setActive = function (newId) {
-      list.querySelectorAll(".sc-ep-card").forEach(function (c) {
+      list.querySelectorAll('.sc-ep-card').forEach(function (c) {
         var isActive = c.dataset.vid === newId;
-        c.classList.toggle("active", isActive);
+        c.classList.toggle('active', isActive);
         if (isActive)
-          c.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          c.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       });
     };
 
-    var header = document.createElement("div");
-    header.className = "sc-sidebar-header";
+    var header = document.createElement('div');
+    header.className = 'sc-sidebar-header';
 
-    var heading = document.createElement("div");
-    heading.className = "sc-sidebar-heading";
-    heading.textContent = "Up next — " + total + " episodes";
+    var heading = document.createElement('div');
+    heading.className = 'sc-sidebar-heading';
+    heading.textContent = 'Up next — ' + total + ' episodes';
 
-    var search = document.createElement("input");
-    search.className = "sc-sidebar-search";
-    search.type = "text";
-    search.placeholder = "Search episodes…";
+    var search = document.createElement('input');
+    search.className = 'sc-sidebar-search';
+    search.type = 'text';
+    search.placeholder = 'Search episodes…';
 
-    var progRow = document.createElement("div");
-    progRow.className = "sc-sidebar-progress";
-    var progLabel = document.createElement("span");
-    progLabel.textContent = watchedCount + "/" + total + " watched";
-    var progPct = document.createElement("span");
+    var progRow = document.createElement('div');
+    progRow.className = 'sc-sidebar-progress';
+    var progLabel = document.createElement('span');
+    progLabel.textContent = watchedCount + '/' + total + ' watched';
+    var progPct = document.createElement('span');
     progPct.textContent = total
-      ? Math.round((watchedCount / total) * 100) + "%"
-      : "0%";
+      ? Math.round((watchedCount / total) * 100) + '%'
+      : '0%';
     progRow.appendChild(progLabel);
     progRow.appendChild(progPct);
 
-    var progBarWrap = document.createElement("div");
-    progBarWrap.className = "sc-sidebar-prog-bar";
-    var progBarFill = document.createElement("div");
-    progBarFill.className = "sc-sidebar-prog-fill";
-    progBarFill.style.width = (total ? (watchedCount / total) * 100 : 0) + "%";
+    var progBarWrap = document.createElement('div');
+    progBarWrap.className = 'sc-sidebar-prog-bar';
+    var progBarFill = document.createElement('div');
+    progBarFill.className = 'sc-sidebar-prog-fill';
+    progBarFill.style.width = (total ? (watchedCount / total) * 100 : 0) + '%';
     progBarWrap.appendChild(progBarFill);
 
     header.appendChild(heading);
@@ -1487,52 +1506,52 @@
     header.appendChild(progBarWrap);
     sidebar.appendChild(header);
 
-    var list = document.createElement("div");
-    list.className = "sc-ep-list";
+    var list = document.createElement('div');
+    list.className = 'sc-ep-list';
     sidebar.appendChild(list);
 
     function renderEps(filter) {
-      list.innerHTML = "";
+      list.innerHTML = '';
       var shown = epData.filter(function (ep) {
         return (
           !filter || ep.title.toLowerCase().indexOf(filter.toLowerCase()) >= 0
         );
       });
       shown.forEach(function (ep) {
-        var card = document.createElement("div");
+        var card = document.createElement('div');
         card.className =
-          "sc-ep-card" + (ep.vid && ep.vid === activeId ? " active" : "");
+          'sc-ep-card' + (ep.vid && ep.vid === activeId ? ' active' : '');
 
-        var num = document.createElement("div");
-        num.className = "sc-ep-num";
-        num.textContent = String(ep.idx).padStart(2, "0");
+        var num = document.createElement('div');
+        num.className = 'sc-ep-num';
+        num.textContent = String(ep.idx).padStart(2, '0');
 
-        var body = document.createElement("div");
-        body.className = "sc-ep-body";
+        var body = document.createElement('div');
+        body.className = 'sc-ep-body';
 
-        var name = document.createElement("div");
-        name.className = "sc-ep-name";
+        var name = document.createElement('div');
+        name.className = 'sc-ep-name';
         name.title = ep.title;
         name.textContent = ep.title;
 
-        var meta = document.createElement("div");
-        meta.className = "sc-ep-meta";
+        var meta = document.createElement('div');
+        meta.className = 'sc-ep-meta';
 
         if (ep.dur > 0) {
-          var dur = document.createElement("span");
-          dur.className = "sc-ep-dur";
+          var dur = document.createElement('span');
+          dur.className = 'sc-ep-dur';
           dur.textContent = formatTime(ep.dur);
           meta.appendChild(dur);
         }
 
         if (ep.watched) {
-          var ws = document.createElement("span");
-          ws.className = "sc-ep-status watched";
-          ws.textContent = "✓ Watched";
+          var ws = document.createElement('span');
+          ws.className = 'sc-ep-status watched';
+          ws.textContent = '✓ Watched';
           meta.appendChild(ws);
         } else if (ep.pos > 5) {
-          var ps = document.createElement("span");
-          ps.className = "sc-ep-status progress";
+          var ps = document.createElement('span');
+          ps.className = 'sc-ep-status progress';
           ps.textContent = formatTime(ep.pos);
           meta.appendChild(ps);
         }
@@ -1541,25 +1560,25 @@
         body.appendChild(meta);
 
         if (ep.watched) {
-          var mb = document.createElement("div");
-          mb.className = "sc-ep-mini-bar";
-          var mf = document.createElement("div");
-          mf.className = "sc-ep-watched-fill";
-          mf.style.width = "100%";
+          var mb = document.createElement('div');
+          mb.className = 'sc-ep-mini-bar';
+          var mf = document.createElement('div');
+          mf.className = 'sc-ep-watched-fill';
+          mf.style.width = '100%';
           mb.appendChild(mf);
           body.appendChild(mb);
         } else if (ep.pos > 5 && ep.dur > 0) {
-          var mb2 = document.createElement("div");
-          mb2.className = "sc-ep-mini-bar";
-          var mf2 = document.createElement("div");
-          mf2.className = "sc-ep-mini-fill";
-          mf2.style.width = Math.min(100, (ep.pos / ep.dur) * 100) + "%";
+          var mb2 = document.createElement('div');
+          mb2.className = 'sc-ep-mini-bar';
+          var mf2 = document.createElement('div');
+          mf2.className = 'sc-ep-mini-fill';
+          mf2.style.width = Math.min(100, (ep.pos / ep.dur) * 100) + '%';
           mb2.appendChild(mf2);
           body.appendChild(mb2);
         }
 
-        var playIcon = document.createElement("div");
-        playIcon.className = "sc-ep-play-icon";
+        var playIcon = document.createElement('div');
+        playIcon.className = 'sc-ep-play-icon';
         playIcon.innerHTML =
           '<svg width="8" height="9" viewBox="0 0 8 9" fill="none"><path d="M1 1L7 4.5L1 8V1Z" fill="currentColor"/></svg>';
 
@@ -1567,8 +1586,8 @@
         card.appendChild(body);
         card.appendChild(playIcon);
 
-        card.dataset.vid = ep.vid || "";
-        card.addEventListener("click", function () {
+        card.dataset.vid = ep.vid || '';
+        card.addEventListener('click', function () {
           if (ep.vid && onSwitch) {
             /* Switch video in-place — no page navigation, no overlay teardown */
             onSwitch(ep.vid, ep.title);
@@ -1596,30 +1615,30 @@
       });
 
       if (!shown.length) {
-        var empty = document.createElement("div");
+        var empty = document.createElement('div');
         empty.style.cssText =
-          "padding:24px;text-align:center;font-family:var(--sc-font);font-size:12px;color:var(--sc-text3);";
-        empty.textContent = "No episodes match.";
+          'padding:24px;text-align:center;font-family:var(--sc-font);font-size:12px;color:var(--sc-text3);';
+        empty.textContent = 'No episodes match.';
         list.appendChild(empty);
       }
     }
 
-    renderEps("");
-    search.addEventListener("input", function () {
+    renderEps('');
+    search.addEventListener('input', function () {
       renderEps(search.value);
     });
 
     // Bulk download row
     if (total >= 2) {
-      var bulkRow = document.createElement("div");
-      bulkRow.className = "sc-bulk-row";
-      var bulkBtn = document.createElement("button");
-      bulkBtn.className = "sc-bulk-btn";
+      var bulkRow = document.createElement('div');
+      bulkRow.className = 'sc-bulk-row';
+      var bulkBtn = document.createElement('button');
+      bulkBtn.className = 'sc-bulk-btn';
       bulkBtn.innerHTML =
         '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15V3m0 12l-4-4m4 4l4-4"/><path d="M2 17l.621 2.485A2 2 0 004.561 21h14.878a2 2 0 001.94-1.515L22 17"/></svg> Download all (' +
         total +
-        ")";
-      bulkBtn.addEventListener("click", function () {
+        ')';
+      bulkBtn.addEventListener('click', function () {
         startBulkDownload(bulkBtn, total);
       });
       bulkRow.appendChild(bulkBtn);
@@ -1633,45 +1652,46 @@
      MAIN PLAYER
   ───────────────────────────────────────────── */
   function showPlayer(videoId, filename) {
-    var existing = document.querySelector(".sc-overlay");
+    var existing = document.querySelector('.sc-overlay');
     if (existing) existing.remove();
     mapTitle(filename, videoId);
 
     /* Track current video so loadVideo can save position before switching */
     var currentVideoId = videoId;
+    var currentVideoTitle = filename;
 
     /* Shell */
-    var overlay = document.createElement("div");
-    overlay.className = "sc-overlay";
+    var overlay = document.createElement('div');
+    overlay.className = 'sc-overlay';
 
-    var player = document.createElement("div");
-    player.className = "sc-player";
+    var player = document.createElement('div');
+    player.className = 'sc-player';
     overlay.appendChild(player);
     document.body.appendChild(overlay);
 
     /* Top bar */
-    var topbar = document.createElement("div");
-    topbar.className = "sc-topbar";
+    var topbar = document.createElement('div');
+    topbar.className = 'sc-topbar';
 
-    var topLeft = document.createElement("div");
-    topLeft.className = "sc-topbar-left";
+    var topLeft = document.createElement('div');
+    topLeft.className = 'sc-topbar-left';
 
-    var logoMark = document.createElement("div");
-    logoMark.className = "sc-logo-mark";
+    var logoMark = document.createElement('div');
+    logoMark.className = 'sc-logo-mark';
     logoMark.innerHTML =
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M5 3l14 9-14 9V3z"/></svg>';
 
-    var courseTitle = document.createElement("div");
-    courseTitle.className = "sc-course-title";
-    var ct = getCourseTitle() || "Skill Capped";
+    var courseTitle = document.createElement('div');
+    courseTitle.className = 'sc-course-title';
+    var ct = getCourseTitle() || 'Skill Capped';
     courseTitle.textContent = ct;
 
-    var sep = document.createElement("span");
-    sep.className = "sc-sep";
-    sep.textContent = "/";
+    var sep = document.createElement('span');
+    sep.className = 'sc-sep';
+    sep.textContent = '/';
 
-    var epTitle = document.createElement("div");
-    epTitle.className = "sc-ep-title";
+    var epTitle = document.createElement('div');
+    epTitle.className = 'sc-ep-title';
     epTitle.textContent = filename;
 
     topLeft.appendChild(logoMark);
@@ -1679,21 +1699,21 @@
     topLeft.appendChild(sep);
     topLeft.appendChild(epTitle);
 
-    var topRight = document.createElement("div");
-    topRight.className = "sc-topbar-right";
+    var topRight = document.createElement('div');
+    topRight.className = 'sc-topbar-right';
 
     /* Keyboard shortcuts toggle */
-    var shortcutsBtn = document.createElement("button");
-    shortcutsBtn.className = "sc-action-btn";
+    var shortcutsBtn = document.createElement('button');
+    shortcutsBtn.className = 'sc-action-btn';
     shortcutsBtn.innerHTML =
       '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg> Shortcuts';
-    shortcutsBtn.title = "Show keyboard shortcuts (?)";
+    shortcutsBtn.title = 'Show keyboard shortcuts (?)';
 
-    var closeBtn = document.createElement("button");
-    closeBtn.className = "sc-close-btn";
+    var closeBtn = document.createElement('button');
+    closeBtn.className = 'sc-close-btn';
     closeBtn.innerHTML =
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"/></svg>';
-    closeBtn.title = "Close (Esc)";
+    closeBtn.title = 'Close (Esc)';
 
     topRight.appendChild(shortcutsBtn);
     topRight.appendChild(closeBtn);
@@ -1702,40 +1722,40 @@
     player.appendChild(topbar);
 
     /* Content area */
-    var content = document.createElement("div");
-    content.className = "sc-content";
+    var content = document.createElement('div');
+    content.className = 'sc-content';
 
     /* Video pane */
-    var videoPane = document.createElement("div");
-    videoPane.className = "sc-video-pane";
+    var videoPane = document.createElement('div');
+    videoPane.className = 'sc-video-pane';
 
-    var videoWrap = document.createElement("div");
-    videoWrap.className = "sc-video-wrap";
+    var videoWrap = document.createElement('div');
+    videoWrap.className = 'sc-video-wrap';
 
-    var loadingDiv = document.createElement("div");
-    loadingDiv.className = "sc-loading";
+    var loadingDiv = document.createElement('div');
+    loadingDiv.className = 'sc-loading';
     loadingDiv.innerHTML =
       '<div class="sc-spinner"></div><div class="sc-loading-text">Loading…</div>';
 
-    var video = document.createElement("video");
+    var video = document.createElement('video');
     video.autoplay = true;
 
     videoWrap.appendChild(loadingDiv);
     videoPane.appendChild(videoWrap);
 
     /* Controls */
-    var controls = document.createElement("div");
-    controls.className = "sc-controls";
+    var controls = document.createElement('div');
+    controls.className = 'sc-controls';
 
     /* Progress bar */
-    var progressWrap = document.createElement("div");
-    progressWrap.className = "sc-progress-wrap";
-    var progressFill = document.createElement("div");
-    progressFill.className = "sc-progress-fill";
-    progressFill.style.width = "0%";
+    var progressWrap = document.createElement('div');
+    progressWrap.className = 'sc-progress-wrap';
+    var progressFill = document.createElement('div');
+    progressFill.className = 'sc-progress-fill';
+    progressFill.style.width = '0%';
     progressWrap.appendChild(progressFill);
 
-    progressWrap.addEventListener("click", function (e) {
+    progressWrap.addEventListener('click', function (e) {
       if (!video.duration) return;
       var rect = progressWrap.getBoundingClientRect();
       var pct = (e.clientX - rect.left) / rect.width;
@@ -1745,34 +1765,34 @@
     controls.appendChild(progressWrap);
 
     /* Controls row */
-    var controlsRow = document.createElement("div");
-    controlsRow.className = "sc-controls-row";
+    var controlsRow = document.createElement('div');
+    controlsRow.className = 'sc-controls-row';
 
-    var leftCtrl = document.createElement("div");
-    leftCtrl.className = "sc-controls-left";
+    var leftCtrl = document.createElement('div');
+    leftCtrl.className = 'sc-controls-left';
 
     /* Play/Pause */
-    var playBtn = document.createElement("button");
-    playBtn.className = "sc-icon-btn";
+    var playBtn = document.createElement('button');
+    playBtn.className = 'sc-icon-btn';
     function updatePlayIcon() {
       playBtn.innerHTML = video.paused
         ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5 3l14 9-14 9V3z"/></svg>'
         : '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>';
     }
     updatePlayIcon();
-    playBtn.addEventListener("click", function () {
+    playBtn.addEventListener('click', function () {
       video.paused ? video.play().catch(function () {}) : video.pause();
     });
-    video.addEventListener("play", updatePlayIcon);
-    video.addEventListener("pause", updatePlayIcon);
+    video.addEventListener('play', updatePlayIcon);
+    video.addEventListener('pause', updatePlayIcon);
 
     /* Prev / Next */
-    var prevBtn = document.createElement("button");
-    prevBtn.className = "sc-icon-btn";
-    prevBtn.title = "Previous episode (P)";
+    var prevBtn = document.createElement('button');
+    prevBtn.className = 'sc-icon-btn';
+    prevBtn.title = 'Previous episode (P)';
     prevBtn.innerHTML =
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 20L9 12l10-8v16z"/><line x1="5" y1="4" x2="5" y2="20"/></svg>';
-    prevBtn.addEventListener("click", function () {
+    prevBtn.addEventListener('click', function () {
       var pv = getAdjacentVideo(-1);
       if (pv) {
         var pid = pv.vid || idFromTitle(pv.title);
@@ -1784,12 +1804,12 @@
       }
     });
 
-    var nextBtn = document.createElement("button");
-    nextBtn.className = "sc-icon-btn";
-    nextBtn.title = "Next episode (N)";
+    var nextBtn = document.createElement('button');
+    nextBtn.className = 'sc-icon-btn';
+    nextBtn.title = 'Next episode (N)';
     nextBtn.innerHTML =
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4l10 8-10 8V4z"/><line x1="19" y1="4" x2="19" y2="20"/></svg>';
-    nextBtn.addEventListener("click", function () {
+    nextBtn.addEventListener('click', function () {
       var nv = getAdjacentVideo(1);
       if (nv) {
         var nid = nv.vid || idFromTitle(nv.title);
@@ -1802,16 +1822,16 @@
     });
 
     /* Volume */
-    var volWrap = document.createElement("div");
-    volWrap.className = "sc-vol-wrap";
-    var volBtn = document.createElement("button");
-    volBtn.className = "sc-icon-btn";
-    var volSlider = document.createElement("input");
-    volSlider.className = "sc-vol-slider";
-    volSlider.type = "range";
-    volSlider.min = "0";
-    volSlider.max = "1";
-    volSlider.step = "0.05";
+    var volWrap = document.createElement('div');
+    volWrap.className = 'sc-vol-wrap';
+    var volBtn = document.createElement('button');
+    volBtn.className = 'sc-icon-btn';
+    var volSlider = document.createElement('input');
+    volSlider.className = 'sc-vol-slider';
+    volSlider.type = 'range';
+    volSlider.min = '0';
+    volSlider.max = '1';
+    volSlider.step = '0.05';
     volSlider.value = getSavedVol();
 
     function updateVolIcon() {
@@ -1821,18 +1841,18 @@
         : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 010 7.07"/><path d="M19.07 4.93a10 10 0 010 14.14"/></svg>';
     }
     updateVolIcon();
-    volBtn.addEventListener("click", function () {
+    volBtn.addEventListener('click', function () {
       video.muted = !video.muted;
       updateVolIcon();
-      toast(videoWrap, video.muted ? "🔇" : "🔊", false, 500);
+      toast(videoWrap, video.muted ? '🔇' : '🔊', false, 500);
     });
-    volSlider.addEventListener("input", function () {
+    volSlider.addEventListener('input', function () {
       video.volume = parseFloat(volSlider.value);
       video.muted = false;
       saveVol(video.volume);
       updateVolIcon();
     });
-    video.addEventListener("volumechange", function () {
+    video.addEventListener('volumechange', function () {
       volSlider.value = video.volume;
       updateVolIcon();
     });
@@ -1841,15 +1861,15 @@
     volWrap.appendChild(volSlider);
 
     /* Time display */
-    var timeDisplay = document.createElement("span");
-    timeDisplay.className = "sc-time";
-    timeDisplay.textContent = "0:00 / 0:00";
-    video.addEventListener("timeupdate", function () {
+    var timeDisplay = document.createElement('span');
+    timeDisplay.className = 'sc-time';
+    timeDisplay.textContent = '0:00 / 0:00';
+    video.addEventListener('timeupdate', function () {
       if (!video.duration) return;
       progressFill.style.width =
-        (video.currentTime / video.duration) * 100 + "%";
+        (video.currentTime / video.duration) * 100 + '%';
       timeDisplay.textContent =
-        formatTime(video.currentTime) + " / " + formatTime(video.duration);
+        formatTime(video.currentTime) + ' / ' + formatTime(video.duration);
     });
 
     leftCtrl.appendChild(playBtn);
@@ -1858,24 +1878,24 @@
     leftCtrl.appendChild(volWrap);
     leftCtrl.appendChild(timeDisplay);
 
-    var rightCtrl = document.createElement("div");
-    rightCtrl.className = "sc-controls-right";
+    var rightCtrl = document.createElement('div');
+    rightCtrl.className = 'sc-controls-right';
 
     /* Speed pills */
     var speedBtns = [];
     var curSpeed = getSavedSpeed();
     SPEEDS.forEach(function (spd) {
-      var sb = document.createElement("button");
-      sb.className = "sc-pill" + (spd === curSpeed ? " active" : "");
-      sb.textContent = spd + "x";
-      sb.addEventListener("click", function () {
+      var sb = document.createElement('button');
+      sb.className = 'sc-pill' + (spd === curSpeed ? ' active' : '');
+      sb.textContent = spd + 'x';
+      sb.addEventListener('click', function () {
         video.playbackRate = spd;
         saveSpeed(spd);
         speedBtns.forEach(function (b) {
-          b.className = "sc-pill";
+          b.className = 'sc-pill';
         });
-        sb.className = "sc-pill active";
-        toast(videoWrap, spd + "x", false, 500);
+        sb.className = 'sc-pill active';
+        toast(videoWrap, spd + 'x', false, 500);
       });
       speedBtns.push(sb);
       rightCtrl.appendChild(sb);
@@ -1890,28 +1910,28 @@
       });
       qualBtns = [];
       available.forEach(function (q) {
-        var qb = document.createElement("button");
-        qb.className = "sc-pill" + (q.res === currentRes ? " active" : "");
+        var qb = document.createElement('button');
+        qb.className = 'sc-pill' + (q.res === currentRes ? ' active' : '');
         qb.textContent = q.label;
-        qb.addEventListener("click", function () {
+        qb.addEventListener('click', function () {
           if (q.res === currentRes) return;
           var pos = video.currentTime || 0,
             wasPaused = video.paused;
           currentRes = q.res;
           try {
-            localStorage.setItem("sc-quality", q.res);
+            localStorage.setItem('sc-quality', q.res);
           } catch (e) {}
           qualBtns.forEach(function (b) {
-            b.className = "sc-pill";
+            b.className = 'sc-pill';
           });
-          qb.className = "sc-pill active";
+          qb.className = 'sc-pill active';
           if (hlsInstance) {
             hlsInstance.destroy();
             hlsInstance = null;
           }
-          fetchPlaylist(videoId, q.res).then(function (pl) {
+          fetchPlaylist(currentVideoId, q.res).then(function (pl) {
             var blob = new Blob([pl.m3u8Text], {
-              type: "application/vnd.apple.mpegurl",
+              type: 'application/vnd.apple.mpegurl',
             });
             var url = URL.createObjectURL(blob);
             var H = getHls();
@@ -1939,26 +1959,26 @@
     });
 
     /* Auto-next toggle */
-    var autoBtn = document.createElement("button");
-    autoBtn.className = "sc-pill" + (getAutoNext() ? " active" : "");
-    autoBtn.title = "Toggle auto-next";
-    autoBtn.textContent = getAutoNext() ? "Auto ✓" : "Auto";
-    autoBtn.addEventListener("click", function () {
+    var autoBtn = document.createElement('button');
+    autoBtn.className = 'sc-pill' + (getAutoNext() ? ' active' : '');
+    autoBtn.title = 'Toggle auto-next';
+    autoBtn.textContent = getAutoNext() ? 'Auto ✓' : 'Auto';
+    autoBtn.addEventListener('click', function () {
       var en = !getAutoNext();
       saveAutoNext(en);
-      autoBtn.textContent = en ? "Auto ✓" : "Auto";
-      autoBtn.className = "sc-pill" + (en ? " active" : "");
+      autoBtn.textContent = en ? 'Auto ✓' : 'Auto';
+      autoBtn.className = 'sc-pill' + (en ? ' active' : '');
     });
     rightCtrl.appendChild(autoBtn);
 
     /* PiP */
     if (document.pictureInPictureEnabled) {
-      var pipBtn = document.createElement("button");
-      pipBtn.className = "sc-icon-btn";
-      pipBtn.title = "Picture-in-Picture";
+      var pipBtn = document.createElement('button');
+      pipBtn.className = 'sc-icon-btn';
+      pipBtn.title = 'Picture-in-Picture';
       pipBtn.innerHTML =
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="9" height="7" rx="1"/></svg>';
-      pipBtn.addEventListener("click", function () {
+      pipBtn.addEventListener('click', function () {
         document.pictureInPictureElement
           ? document.exitPictureInPicture().catch(function () {})
           : video.requestPictureInPicture &&
@@ -1968,12 +1988,12 @@
     }
 
     /* Fullscreen */
-    var fsBtn = document.createElement("button");
-    fsBtn.className = "sc-icon-btn";
-    fsBtn.title = "Fullscreen (F)";
+    var fsBtn = document.createElement('button');
+    fsBtn.className = 'sc-icon-btn';
+    fsBtn.title = 'Fullscreen (F)';
     fsBtn.innerHTML =
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"/></svg>';
-    fsBtn.addEventListener("click", function () {
+    fsBtn.addEventListener('click', function () {
       document.fullscreenElement
         ? document.exitFullscreen().catch(function () {})
         : player.requestFullscreen().catch(function () {});
@@ -1981,70 +2001,70 @@
     rightCtrl.appendChild(fsBtn);
 
     /* Download dropdown */
-    var dlDrop = document.createElement("div");
-    dlDrop.className = "sc-dropdown";
-    var dlBtn = document.createElement("button");
-    dlBtn.className = "sc-action-btn red";
+    var dlDrop = document.createElement('div');
+    dlDrop.className = 'sc-dropdown';
+    var dlBtn = document.createElement('button');
+    dlBtn.className = 'sc-action-btn red';
     dlBtn.innerHTML =
       '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15V3m0 12l-4-4m4 4l4-4"/><path d="M2 17l.621 2.485A2 2 0 004.561 21h14.878a2 2 0 001.94-1.515L22 17"/></svg> Save ▾';
-    var dlBar = document.createElement("div");
-    dlBar.className = "sc-btn-bar";
-    dlBar.style.width = "0%";
+    var dlBar = document.createElement('div');
+    dlBar.className = 'sc-btn-bar';
+    dlBar.style.width = '0%';
     dlBtn.appendChild(dlBar);
 
-    var dlMenu = document.createElement("div");
-    dlMenu.className = "sc-dropdown-menu";
+    var dlMenu = document.createElement('div');
+    dlMenu.className = 'sc-dropdown-menu';
 
-    var dlMp4 = document.createElement("button");
-    dlMp4.className = "sc-dropdown-item";
+    var dlMp4 = document.createElement('button');
+    dlMp4.className = 'sc-dropdown-item';
     dlMp4.innerHTML =
       '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9l5 3-5 3V9z"/></svg> Download .mp4';
 
-    var dlTs = document.createElement("button");
-    dlTs.className = "sc-dropdown-item";
+    var dlTs = document.createElement('button');
+    dlTs.className = 'sc-dropdown-item';
     dlTs.innerHTML =
       '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6z"/><polyline points="14 2 14 8 20 8"/></svg> Download .ts (fast)';
 
-    var dlM3u8 = document.createElement("button");
-    dlM3u8.className = "sc-dropdown-item";
+    var dlM3u8 = document.createElement('button');
+    dlM3u8.className = 'sc-dropdown-item';
     dlM3u8.innerHTML =
       '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 17H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="12 17 16 21 20 17"/><line x1="16" y1="21" x2="16" y2="3"/></svg> Copy stream URL';
 
     dlMenu.appendChild(dlMp4);
     dlMenu.appendChild(dlTs);
     dlMenu.appendChild(
-      document.createElement("div").setAttribute("class", "sc-dropdown-sep") ||
-        document.createElement("div"),
+      document.createElement('div').setAttribute('class', 'sc-dropdown-sep') ||
+        document.createElement('div'),
     );
     dlMenu.appendChild(dlM3u8);
     dlDrop.appendChild(dlMenu);
     dlDrop.appendChild(dlBtn);
 
-    dlBtn.addEventListener("click", function (e) {
+    dlBtn.addEventListener('click', function (e) {
       e.stopPropagation();
       dlDrop.className =
-        dlDrop.className.indexOf("open") >= 0
-          ? "sc-dropdown"
-          : "sc-dropdown open";
+        dlDrop.className.indexOf('open') >= 0
+          ? 'sc-dropdown'
+          : 'sc-dropdown open';
     });
-    dlMp4.addEventListener("click", function () {
-      dlDrop.className = "sc-dropdown";
-      startDownload(videoId, dlBtn, dlBar, "mp4");
+    dlMp4.addEventListener('click', function () {
+      dlDrop.className = 'sc-dropdown';
+      startDownload(currentVideoId, dlBtn, dlBar, 'mp4', currentVideoTitle);
     });
-    dlTs.addEventListener("click", function () {
-      dlDrop.className = "sc-dropdown";
-      startDownload(videoId, dlBtn, dlBar, "ts");
+    dlTs.addEventListener('click', function () {
+      dlDrop.className = 'sc-dropdown';
+      startDownload(currentVideoId, dlBtn, dlBar, 'ts', currentVideoTitle);
     });
-    dlM3u8.addEventListener("click", function () {
-      dlDrop.className = "sc-dropdown";
-      var url = playlistUrl(videoId, currentRes);
+    dlM3u8.addEventListener('click', function () {
+      dlDrop.className = 'sc-dropdown';
+      var url = playlistUrl(currentVideoId, currentRes);
       navigator.clipboard.writeText(url).then(function () {
-        toast(videoWrap, "URL copied!", true, 1500);
+        toast(videoWrap, 'URL copied!', true, 1500);
       });
     });
-    document.addEventListener("click", function closeDl() {
-      dlDrop.className = "sc-dropdown";
-      document.removeEventListener("click", closeDl);
+    document.addEventListener('click', function closeDl() {
+      dlDrop.className = 'sc-dropdown';
+      document.removeEventListener('click', closeDl);
     });
 
     rightCtrl.appendChild(dlDrop);
@@ -2065,9 +2085,10 @@
       )
         savePos(currentVideoId, video.currentTime);
       else if (video.duration) clearPos(currentVideoId);
-      if (video.duration > 0) store("sc-dur-" + currentVideoId, video.duration);
+      if (video.duration > 0) store('sc-dur-' + currentVideoId, video.duration);
 
       currentVideoId = newId;
+      currentVideoTitle = newTitle;
       mapTitle(newTitle, newId);
 
       /* Cancel any auto-next countdown */
@@ -2075,7 +2096,7 @@
         clearInterval(autoNextTimer);
         autoNextTimer = null;
       }
-      var an = videoWrap.querySelector(".sc-autonext");
+      var an = videoWrap.querySelector('.sc-autonext');
       if (an) an.remove();
 
       /* Tear down old HLS */
@@ -2084,19 +2105,19 @@
         hlsInstance.destroy();
         hlsInstance = null;
       }
-      video.removeAttribute("src");
+      video.removeAttribute('src');
 
       /* Show spinner */
-      var spinner = document.createElement("div");
-      spinner.className = "sc-loading";
+      var spinner = document.createElement('div');
+      spinner.className = 'sc-loading';
       spinner.innerHTML =
         '<div class="sc-spinner"></div><div class="sc-loading-text">Loading…</div>';
       videoWrap.appendChild(spinner);
 
       /* Update topbar title */
       epTitle.textContent = newTitle;
-      progressFill.style.width = "0%";
-      timeDisplay.textContent = "0:00 / 0:00";
+      progressFill.style.width = '0%';
+      timeDisplay.textContent = '0:00 / 0:00';
 
       /* Highlight sidebar */
       if (sidebar._setActive) sidebar._setActive(newId);
@@ -2122,11 +2143,11 @@
             return;
           }
           if (pl.duration > 0) {
-            store("sc-dur-" + newId, pl.duration);
-            epTitle.textContent = newTitle + " · " + formatTime(pl.duration);
+            store('sc-dur-' + newId, pl.duration);
+            epTitle.textContent = newTitle + ' · ' + formatTime(pl.duration);
           }
           var m3u8Blob = new Blob([pl.m3u8Text], {
-            type: "application/vnd.apple.mpegurl",
+            type: 'application/vnd.apple.mpegurl',
           });
           var m3u8Url = URL.createObjectURL(m3u8Blob);
           video.volume = getSavedVol();
@@ -2141,7 +2162,7 @@
                 video.currentTime = savedPos;
                 toast(
                   videoWrap,
-                  "Resumed from " + formatTime(savedPos),
+                  'Resumed from ' + formatTime(savedPos),
                   true,
                   2000,
                 );
@@ -2150,12 +2171,12 @@
               URL.revokeObjectURL(m3u8Url);
             });
             attachHlsErrors(hlsInstance, H);
-          } else if (video.canPlayType("application/vnd.apple.mpegURL")) {
+          } else if (video.canPlayType('application/vnd.apple.mpegURL')) {
             URL.revokeObjectURL(m3u8Url);
             video.src = playlistUrl(newId);
             if (savedPos > 5)
               video.addEventListener(
-                "loadedmetadata",
+                'loadedmetadata',
                 function () {
                   video.currentTime = savedPos;
                 },
@@ -2166,7 +2187,7 @@
         })
         .catch(function (err) {
           if (spinner.parentNode) videoWrap.removeChild(spinner);
-          toast(videoWrap, "Error: " + err.message, true, 3000);
+          toast(videoWrap, 'Error: ' + err.message, true, 3000);
         });
     }
 
@@ -2177,14 +2198,14 @@
     player.appendChild(content);
 
     /* Shortcuts HUD */
-    shortcutsBtn.addEventListener("click", function () {
-      var existing = player.querySelector(".sc-hud");
+    shortcutsBtn.addEventListener('click', function () {
+      var existing = player.querySelector('.sc-hud');
       if (existing) {
         existing.remove();
         return;
       }
-      var hud = document.createElement("div");
-      hud.className = "sc-hud";
+      var hud = document.createElement('div');
+      hud.className = 'sc-hud';
       hud.innerHTML = `
         <div class="sc-hud-box">
           <div class="sc-hud-title">Keyboard shortcuts</div>
@@ -2204,7 +2225,7 @@
           </div>
         </div>
       `;
-      hud.addEventListener("click", function (e) {
+      hud.addEventListener('click', function (e) {
         if (e.target === hud) hud.remove();
       });
       player.appendChild(hud);
@@ -2220,7 +2241,7 @@
       )
         savePos(currentVideoId, video.currentTime);
       else if (video.duration) clearPos(currentVideoId);
-      if (video.duration > 0) store("sc-dur-" + currentVideoId, video.duration);
+      if (video.duration > 0) store('sc-dur-' + currentVideoId, video.duration);
       video.pause();
       if (hlsInstance) {
         hlsInstance.destroy();
@@ -2230,15 +2251,15 @@
         clearInterval(autoNextTimer);
         autoNextTimer = null;
       }
-      video.removeAttribute("src");
+      video.removeAttribute('src');
       overlay.remove();
       updateFab();
       updateSidebarDots();
       updateCourseProgressLabel();
-      document.removeEventListener("keydown", keyHandler);
+      document.removeEventListener('keydown', keyHandler);
     }
-    closeBtn.addEventListener("click", doClose);
-    overlay.addEventListener("click", function (e) {
+    closeBtn.addEventListener('click', doClose);
+    overlay.addEventListener('click', function (e) {
       if (e.target === overlay) doClose();
     });
 
@@ -2259,63 +2280,63 @@
 
     /* Keyboard handler */
     function keyHandler(e) {
-      if (!document.querySelector(".sc-overlay")) {
-        document.removeEventListener("keydown", keyHandler);
+      if (!document.querySelector('.sc-overlay')) {
+        document.removeEventListener('keydown', keyHandler);
         return;
       }
-      var tag = (e.target.tagName || "").toLowerCase();
-      if (tag === "input" || tag === "textarea") return;
-      if (e.key === "Escape") {
+      var tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+      if (e.key === 'Escape') {
         doClose();
         return;
       }
-      if (e.key === "?" || e.key === "/") {
+      if (e.key === '?' || e.key === '/') {
         shortcutsBtn.click();
         return;
       }
-      if (e.key === " " || e.code === "Space") {
+      if (e.key === ' ' || e.code === 'Space') {
         e.preventDefault();
         video.paused ? video.play().catch(function () {}) : video.pause();
-        toast(videoWrap, video.paused ? "⏸" : "▶", false, 400);
+        toast(videoWrap, video.paused ? '⏸' : '▶', false, 400);
         return;
       }
-      if (e.key === "ArrowLeft") {
+      if (e.key === 'ArrowLeft') {
         video.currentTime = Math.max(0, video.currentTime - 10);
-        toast(videoWrap, "−10s", false, 400);
+        toast(videoWrap, '−10s', false, 400);
         return;
       }
-      if (e.key === "ArrowRight") {
+      if (e.key === 'ArrowRight') {
         video.currentTime = Math.min(
           video.duration || 0,
           video.currentTime + 10,
         );
-        toast(videoWrap, "+10s", false, 400);
+        toast(videoWrap, '+10s', false, 400);
         return;
       }
-      if (e.key === "ArrowUp") {
+      if (e.key === 'ArrowUp') {
         e.preventDefault();
         video.volume = Math.min(1, video.volume + 0.1);
         saveVol(video.volume);
         return;
       }
-      if (e.key === "ArrowDown") {
+      if (e.key === 'ArrowDown') {
         e.preventDefault();
         video.volume = Math.max(0, video.volume - 0.1);
         saveVol(video.volume);
         return;
       }
-      if (e.key === "f" || e.key === "F") {
+      if (e.key === 'f' || e.key === 'F') {
         document.fullscreenElement
           ? document.exitFullscreen().catch(function () {})
           : player.requestFullscreen().catch(function () {});
         return;
       }
-      if (e.key === "m" || e.key === "M") {
+      if (e.key === 'm' || e.key === 'M') {
         video.muted = !video.muted;
-        toast(videoWrap, video.muted ? "🔇" : "🔊", false, 400);
+        toast(videoWrap, video.muted ? '🔇' : '🔊', false, 400);
         return;
       }
-      if (e.key === "n" || e.key === "N") {
+      if (e.key === 'n' || e.key === 'N') {
         var nv = getAdjacentVideo(1);
         if (nv) {
           var nid = nv.vid || idFromTitle(nv.title);
@@ -2327,7 +2348,7 @@
         }
         return;
       }
-      if (e.key === "p" || e.key === "P") {
+      if (e.key === 'p' || e.key === 'P') {
         var pv = getAdjacentVideo(-1);
         if (pv) {
           var pid = pv.vid || idFromTitle(pv.title);
@@ -2340,28 +2361,28 @@
         return;
       }
       /* 1–9: jump to percentage */
-      if (e.key >= "1" && e.key <= "9" && video.duration) {
+      if (e.key >= '1' && e.key <= '9' && video.duration) {
         video.currentTime = video.duration * (parseInt(e.key) / 10);
-        toast(videoWrap, e.key + "0%", false, 400);
+        toast(videoWrap, e.key + '0%', false, 400);
       }
     }
-    document.addEventListener("keydown", keyHandler);
+    document.addEventListener('keydown', keyHandler);
 
     /* Load & play */
     var savedPos = getPos(videoId);
     fetchPlaylist(videoId)
       .then(function (pl) {
         if (!pl.urls.length) {
-          loadingDiv.querySelector(".sc-loading-text").textContent =
-            "No segments found.";
+          loadingDiv.querySelector('.sc-loading-text').textContent =
+            'No segments found.';
           return;
         }
         if (pl.duration > 0) {
-          store("sc-dur-" + videoId, pl.duration);
-          epTitle.textContent = filename + " · " + formatTime(pl.duration);
+          store('sc-dur-' + videoId, pl.duration);
+          epTitle.textContent = filename + ' · ' + formatTime(pl.duration);
         }
         var m3u8Blob = new Blob([pl.m3u8Text], {
-          type: "application/vnd.apple.mpegurl",
+          type: 'application/vnd.apple.mpegurl',
         });
         var m3u8Url = URL.createObjectURL(m3u8Blob);
 
@@ -2371,14 +2392,14 @@
         video.volume = getSavedVol();
         video.playbackRate = getSavedSpeed();
 
-        video.addEventListener("dblclick", function () {
+        video.addEventListener('dblclick', function () {
           document.fullscreenElement
             ? document.exitFullscreen().catch(function () {})
             : player.requestFullscreen().catch(function () {});
         });
 
         var lastSave = 0;
-        video.addEventListener("timeupdate", function () {
+        video.addEventListener('timeupdate', function () {
           var now = Date.now();
           if (now - lastSave > 3000 && video.currentTime > 5) {
             lastSave = now;
@@ -2387,35 +2408,35 @@
         });
 
         /* Auto-next on ended */
-        video.addEventListener("ended", function () {
+        video.addEventListener('ended', function () {
           clearPos(currentVideoId);
           markWatched(currentVideoId);
-          store("sc-dur-" + currentVideoId, video.duration);
+          store('sc-dur-' + currentVideoId, video.duration);
           updateSidebarDots();
           updateCourseProgressLabel();
           if (!getAutoNext()) return;
           var next = getAdjacentVideo(1);
           if (!next) return;
-          var anDiv = document.createElement("div");
-          anDiv.className = "sc-autonext";
-          var anLabel = document.createElement("div");
-          anLabel.className = "sc-autonext-label";
+          var anDiv = document.createElement('div');
+          anDiv.className = 'sc-autonext';
+          var anLabel = document.createElement('div');
+          anLabel.className = 'sc-autonext-label';
           var countdown = AUTONEXT_DELAY;
           anLabel.innerHTML =
-            "Up next: <strong>" +
+            'Up next: <strong>' +
             next.title +
-            "</strong> in " +
+            '</strong> in ' +
             countdown +
-            "s";
-          var anProg = document.createElement("div");
-          anProg.className = "sc-autonext-prog";
-          anProg.style.width = "0%";
-          var anPlay = document.createElement("button");
-          anPlay.className = "sc-action-btn red";
-          anPlay.textContent = "▶ Play now";
-          var anSkip = document.createElement("button");
-          anSkip.className = "sc-action-btn";
-          anSkip.textContent = "Skip";
+            's';
+          var anProg = document.createElement('div');
+          anProg.className = 'sc-autonext-prog';
+          anProg.style.width = '0%';
+          var anPlay = document.createElement('button');
+          anPlay.className = 'sc-action-btn red';
+          anPlay.textContent = '▶ Play now';
+          var anSkip = document.createElement('button');
+          anSkip.className = 'sc-action-btn';
+          anSkip.textContent = 'Skip';
           anDiv.appendChild(anProg);
           anDiv.appendChild(anLabel);
           anDiv.appendChild(anPlay);
@@ -2433,8 +2454,8 @@
               navigateAndPlay(next.card);
             }
           }
-          anPlay.addEventListener("click", goNext);
-          anSkip.addEventListener("click", function () {
+          anPlay.addEventListener('click', goNext);
+          anSkip.addEventListener('click', function () {
             if (autoNextTimer) {
               clearInterval(autoNextTimer);
               autoNextTimer = null;
@@ -2442,18 +2463,18 @@
             anDiv.remove();
           });
           setTimeout(function () {
-            anProg.style.width = "100%";
+            anProg.style.width = '100%';
           }, 50);
           autoNextTimer = setInterval(function () {
             countdown--;
             if (countdown <= 0) goNext();
             else
               anLabel.innerHTML =
-                "Up next: <strong>" +
+                'Up next: <strong>' +
                 next.title +
-                "</strong> in " +
+                '</strong> in ' +
                 countdown +
-                "s";
+                's';
           }, 1000);
         });
 
@@ -2467,7 +2488,7 @@
               video.currentTime = savedPos;
               toast(
                 videoWrap,
-                "Resumed from " + formatTime(savedPos),
+                'Resumed from ' + formatTime(savedPos),
                 true,
                 2000,
               );
@@ -2482,12 +2503,12 @@
             }
           });
           attachHlsErrors(hlsInstance, H);
-        } else if (video.canPlayType("application/vnd.apple.mpegURL")) {
+        } else if (video.canPlayType('application/vnd.apple.mpegURL')) {
           URL.revokeObjectURL(m3u8Url);
           video.src = playlistUrl(videoId);
           if (savedPos > 5)
             video.addEventListener(
-              "loadedmetadata",
+              'loadedmetadata',
               function () {
                 video.currentTime = savedPos;
               },
@@ -2497,26 +2518,26 @@
         } else {
           URL.revokeObjectURL(m3u8Url);
           videoWrap.appendChild(loadingDiv);
-          loadingDiv.querySelector(".sc-loading-text").textContent =
-            "HLS not supported.";
+          loadingDiv.querySelector('.sc-loading-text').textContent =
+            'HLS not supported.';
           video.remove();
         }
       })
       .catch(function (err) {
-        console.error("[SC-DL]", err);
-        loadingDiv.querySelector(".sc-loading-text").textContent =
-          "Error: " + err.message;
+        console.error('[SC-DL]', err);
+        loadingDiv.querySelector('.sc-loading-text').textContent =
+          'Error: ' + err.message;
       });
   }
 
   /* ─────────────────────────────────────────────
      DOWNLOAD
   ───────────────────────────────────────────── */
-  function startDownload(videoId, btn, bar, format) {
-    var baseName = getVideoTitle() || videoId;
-    var filename = baseName + (format === "mp4" ? ".mp4" : ".ts");
+  function startDownload(videoId, btn, bar, format, title) {
+    var baseName = title || getVideoTitle() || videoId;
+    var filename = baseName + (format === 'mp4' ? '.mp4' : '.ts');
     btn.disabled = true;
-    bar.style.width = "0%";
+    bar.style.width = '0%';
     var origHTML = btn.innerHTML;
     var t0 = Date.now();
     function setText(msg) {
@@ -2526,67 +2547,67 @@
     downloadSegments(videoId, function (count, total, bytes, speed) {
       var elapsed = Math.max(0.1, (Date.now() - t0) / 1000);
       var avg = bytes / elapsed / 1048576;
-      var eta = "";
+      var eta = '';
       if (avg > 0 && count > 0 && count < total) {
         var secsLeft = Math.round(
           ((total - count) * (bytes / count)) / (avg * 1048576),
         );
-        eta = " · ~" + formatEta(secsLeft);
+        eta = ' · ~' + formatEta(secsLeft);
       }
-      setText(count + "/" + total + " · " + avg.toFixed(1) + " MB/s" + eta);
-      bar.style.width = Math.min(95, (count / total) * 100) + "%";
+      setText(count + '/' + total + ' · ' + avg.toFixed(1) + ' MB/s' + eta);
+      bar.style.width = Math.min(95, (count / total) * 100) + '%';
     })
       .then(function (chunks) {
         if (!chunks.length) {
-          setText("⚠ No segments");
+          setText('⚠ No segments');
           btn.disabled = false;
-          bar.style.width = "0%";
+          bar.style.width = '0%';
           return;
         }
-        var tsBlob = new Blob(chunks, { type: "video/mp2t" });
-        if (format === "mp4") {
-          bar.style.width = "97%";
+        var tsBlob = new Blob(chunks, { type: 'video/mp2t' });
+        if (format === 'mp4') {
+          bar.style.width = '97%';
           convertToMp4(tsBlob, setText)
             .then(function (mp4Blob) {
-              bar.style.width = "100%";
+              bar.style.width = '100%';
               saveBlob(mp4Blob, filename);
-              setText("✓ Saved " + formatMB(mp4Blob.size) + " MB");
+              setText('✓ Saved ' + formatMB(mp4Blob.size) + ' MB');
               setTimeout(function () {
                 btn.innerHTML = origHTML;
                 btn.appendChild(bar);
-                bar.style.width = "0%";
+                bar.style.width = '0%';
                 btn.disabled = false;
               }, 4000);
             })
             .catch(function (err) {
-              setText("MP4 failed — saving .ts");
-              saveBlob(tsBlob, baseName + ".ts");
+              setText('MP4 failed — saving .ts');
+              saveBlob(tsBlob, baseName + '.ts');
               setTimeout(function () {
                 btn.innerHTML = origHTML;
                 btn.appendChild(bar);
-                bar.style.width = "0%";
+                bar.style.width = '0%';
                 btn.disabled = false;
               }, 4000);
             });
         } else {
-          bar.style.width = "100%";
+          bar.style.width = '100%';
           saveBlob(tsBlob, filename);
-          setText("✓ Saved " + formatMB(tsBlob.size) + " MB");
+          setText('✓ Saved ' + formatMB(tsBlob.size) + ' MB');
           setTimeout(function () {
             btn.innerHTML = origHTML;
             btn.appendChild(bar);
-            bar.style.width = "0%";
+            bar.style.width = '0%';
             btn.disabled = false;
           }, 4000);
         }
       })
       .catch(function (e) {
-        console.error("[SC-DL]", e);
-        setText("⚠ Error");
+        console.error('[SC-DL]', e);
+        setText('⚠ Error');
         setTimeout(function () {
           btn.innerHTML = origHTML;
           btn.appendChild(bar);
-          bar.style.width = "0%";
+          bar.style.width = '0%';
           btn.disabled = false;
         }, 4000);
       });
@@ -2615,12 +2636,12 @@
       if (current >= episodes.length) {
         bulkRunning = false;
         btn.textContent =
-          "✓ " + done + " saved" + (failed ? ", " + failed + " failed" : "");
+          '✓ ' + done + ' saved' + (failed ? ', ' + failed + ' failed' : '');
         setTimeout(function () {
           btn.innerHTML =
             '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15V3m0 12l-4-4m4 4l4-4"/><path d="M2 17l.621 2.485A2 2 0 004.561 21h14.878a2 2 0 001.94-1.515L22 17"/></svg> Download all (' +
             total +
-            ")";
+            ')';
           btn.disabled = false;
         }, 5000);
         return;
@@ -2629,28 +2650,28 @@
       if (!ep.id) {
         failed++;
         current++;
-        next();
+        setTimeout(next, 0);
         return;
       }
-      btn.textContent = current + 1 + "/" + episodes.length + " downloading…";
+      btn.textContent = current + 1 + '/' + episodes.length + ' downloading…';
       mapTitle(ep.title, ep.id);
       downloadSegments(ep.id, function (cnt, tot) {
         btn.textContent =
           current +
           1 +
-          "/" +
+          '/' +
           episodes.length +
-          " · " +
+          ' · ' +
           cnt +
-          "/" +
+          '/' +
           tot +
-          " seg";
+          ' seg';
       })
         .then(function (chunks) {
           if (chunks.length) {
             saveBlob(
-              new Blob(chunks, { type: "video/mp2t" }),
-              ep.title + ".ts",
+              new Blob(chunks, { type: 'video/mp2t' }),
+              ep.title + '.ts',
             );
             done++;
           } else failed++;
@@ -2670,7 +2691,7 @@
      FLOATING ACTION BUTTON (FAB)
   ───────────────────────────────────────────── */
   function updateFab() {
-    var old = document.querySelectorAll(".sc-fab");
+    var old = document.querySelectorAll('.sc-fab');
     old.forEach(function (el) {
       el.remove();
     });
@@ -2678,11 +2699,11 @@
     var videoId = getVideoIdFromThumbnail() || getVideoIdFromUrl();
     if (!videoId) return;
 
-    var fab = document.createElement("div");
-    fab.className = "sc-fab";
+    var fab = document.createElement('div');
+    fab.className = 'sc-fab';
 
-    var playBtn = document.createElement("button");
-    playBtn.className = "sc-fab-play";
+    var playBtn = document.createElement('button');
+    playBtn.className = 'sc-fab-play';
     var pos = getPos(videoId);
     var watched = isWatched(videoId);
     playBtn.innerHTML = watched
@@ -2690,22 +2711,22 @@
       : pos > 5
         ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M5 3l14 9-14 9V3z"/></svg> Resume'
         : '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M5 3l14 9-14 9V3z"/></svg> Watch';
-    playBtn.addEventListener("click", function () {
+    playBtn.addEventListener('click', function () {
       showPlayer(videoId, getVideoTitle() || videoId);
     });
 
-    var meta = document.createElement("div");
-    meta.className = "sc-fab-meta";
-    var fabTitle = document.createElement("div");
-    fabTitle.className = "sc-fab-title";
+    var meta = document.createElement('div');
+    meta.className = 'sc-fab-meta';
+    var fabTitle = document.createElement('div');
+    fabTitle.className = 'sc-fab-title';
     fabTitle.textContent = getVideoTitle() || videoId;
-    var fabSub = document.createElement("div");
+    var fabSub = document.createElement('div');
     fabSub.textContent =
       pos > 5
-        ? "at " + formatTime(pos)
+        ? 'at ' + formatTime(pos)
         : watched
-          ? "Completed"
-          : "Ready to watch";
+          ? 'Completed'
+          : 'Ready to watch';
     meta.appendChild(fabTitle);
     meta.appendChild(fabSub);
 
@@ -2717,12 +2738,12 @@
     fetchPlaylist(videoId)
       .then(function (pl) {
         if (pl.duration > 0) {
-          store("sc-dur-" + videoId, pl.duration);
+          store('sc-dur-' + videoId, pl.duration);
           fabSub.textContent =
             pos > 5
-              ? "at " + formatTime(pos) + " / " + formatTime(pl.duration)
+              ? 'at ' + formatTime(pos) + ' / ' + formatTime(pl.duration)
               : watched
-                ? "Completed · " + formatTime(pl.duration)
+                ? 'Completed · ' + formatTime(pl.duration)
                 : formatTime(pl.duration);
         }
       })
@@ -2732,44 +2753,64 @@
   /* ─────────────────────────────────────────────
      INLINE BUTTONS (browse/course list)
   ───────────────────────────────────────────── */
+
   function addInlineButtons() {
-    /* Browsing no longer has a flat per-video row list — every browse/
-       collection link is a course-level card that opens straight into
-       the first lesson + syllabus. Inline buttons attach to those cards. */
-    var cards = document.querySelectorAll('a[href*="/browse/course/"]');
-    cards.forEach(function (a) {
-      if (a.querySelector(".sc-inline-btn")) return;
-      var hrefMatch = a.getAttribute("href").match(/\/course\/([a-z0-9]+)/i);
-      var img =
-        a.querySelector('img[data-course-image="true"]') ||
-        a.querySelector("img");
-      var videoId =
-        (hrefMatch && hrefMatch[1]) || extractVideoIdFromImgSrc(img && img.src);
-      if (!videoId) return;
-      var titleEl = a.querySelector("h3");
-      var rowTitle =
-        titleEl && titleEl.textContent.trim()
-          ? sanitize(titleEl.textContent.trim())
-          : videoId;
-      mapTitle(rowTitle, videoId);
-      var btn = document.createElement("button");
-      var pos = getPos(videoId),
-        watched = isWatched(videoId);
-      btn.className = "sc-inline-btn" + (watched ? " watched" : "");
-      btn.innerHTML = watched
-        ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Watched'
-        : pos > 5
-          ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M5 3l14 9-14 9V3z"/></svg> Resume'
-          : '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M5 3l14 9-14 9V3z"/></svg> Watch';
-      btn.addEventListener("click", function (e) {
-        /* Card is a full-tile <a> — stop the site's own navigation */
-        e.preventDefault();
-        e.stopPropagation();
-        showPlayer(videoId, rowTitle);
+    /* 2026 redesign: course cards are <button>s inside div[data-course-uuid]
+       and carry no video id — the button opens the course (first lesson)
+       and launches the player once the lesson URL resolves. */
+    document.querySelectorAll('div[data-course-uuid]').forEach(function (wrap) {
+      if (wrap.querySelector('.sc-inline-btn')) return;
+      var card = wrap.querySelector('button');
+      if (!card) return;
+      var titleEl = wrap.querySelector('[data-part="course-title"]');
+      var title = titleEl ? titleEl.textContent.trim() : '';
+      var btn = makeInlineBtn(null, function () {
+        navigateAndPlay(card);
       });
-      var infoBlock = titleEl ? titleEl.parentElement : a;
-      if (infoBlock) infoBlock.appendChild(btn);
+      if (title) btn.title = title;
+      wrap.style.position = 'relative';
+      wrap.appendChild(btn);
     });
+
+    /* Direct lesson links (/browse/all/{courseId}/{videoId}) do carry the
+       video id. Skip the hero carousel — its slides are clipped/animated. */
+    document
+      .querySelectorAll(
+        'a[href*="/browse/all/"]:not([data-name="Carousel Card"])',
+      )
+      .forEach(function (a) {
+        if (a.querySelector('.sc-inline-btn')) return;
+        var m = (a.getAttribute('href') || '').match(BROWSE_LESSON_RE);
+        if (!m) return;
+        var videoId = m[1];
+        var t = a.getAttribute('aria-label') || a.textContent.trim();
+        var rowTitle = t ? sanitize(t) : videoId;
+        mapTitle(rowTitle, videoId);
+        var btn = makeInlineBtn(videoId, function () {
+          showPlayer(videoId, rowTitle);
+        });
+        a.style.position = 'relative';
+        a.appendChild(btn);
+      });
+  }
+  function makeInlineBtn(videoId, onClick) {
+    var pos = videoId ? getPos(videoId) : 0,
+      watched = videoId ? isWatched(videoId) : false;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sc-inline-btn' + (watched ? ' watched' : '');
+    btn.innerHTML = watched
+      ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Watched'
+      : pos > 5
+        ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M5 3l14 9-14 9V3z"/></svg> Resume'
+        : '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M5 3l14 9-14 9V3z"/></svg> Watch';
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      onClick();
+    });
+    btn.style.cssText = 'position:absolute;bottom:8px;right:8px;z-index:5;';
+    return btn;
   }
 
   /* ─────────────────────────────────────────────
@@ -2782,16 +2823,16 @@
       var vid = info.id;
       var ep = card.querySelector(':scope > span[aria-hidden="true"]');
       if (!ep) return;
-      var dot = card.querySelector(".sc-dl-sidebar-dot");
+      var dot = card.querySelector('.sc-dl-sidebar-dot');
       var color = null,
         tip = null;
       if (vid) {
         if (isWatched(vid)) {
-          color = "#3ecf6e";
-          tip = "Watched";
+          color = '#3ecf6e';
+          tip = 'Watched';
         } else if (getPos(vid) > 0) {
-          color = "#f08030";
-          tip = "In progress · " + formatTime(getPos(vid));
+          color = '#f08030';
+          tip = 'In progress · ' + formatTime(getPos(vid));
         }
       }
       if (!color) {
@@ -2799,15 +2840,15 @@
         return;
       }
       if (!dot) {
-        dot = document.createElement("span");
-        dot.className = "sc-dl-sidebar-dot";
-        ep.style.position = "relative";
+        dot = document.createElement('span');
+        dot.className = 'sc-dl-sidebar-dot';
+        ep.style.position = 'relative';
         ep.appendChild(dot);
       }
       dot.style.cssText =
-        "background:" +
+        'background:' +
         color +
-        ";position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;display:inline-block;";
+        ';position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;display:inline-block;';
       dot.title = tip;
     });
   }
@@ -2823,10 +2864,10 @@
       known++;
       if (isWatched(info.id)) watched++;
     });
-    var label = document.querySelector(".sc-dl-course-progress");
+    var label = document.querySelector('.sc-dl-course-progress');
     if (!label) {
-      label = document.createElement("div");
-      label.className = "sc-dl-course-progress";
+      label = document.createElement('div');
+      label.className = 'sc-dl-course-progress';
       label.style.cssText =
         "font-family:'Inter','Segoe UI',sans-serif;font-size:11px;color:#888;text-align:center;margin:6px 0;";
       var section = document.querySelector(
@@ -2836,8 +2877,8 @@
     }
     if (label)
       label.textContent = known
-        ? watched + "/" + cards.length + " watched"
-        : "";
+        ? watched + '/' + cards.length + ' watched'
+        : '';
   }
 
   /* ─────────────────────────────────────────────
@@ -2871,11 +2912,12 @@
         setTimeout(refresh, 2500);
       }
       addInlineButtons();
+      dismissModal();
       var pe = isVideoPage();
-      var be = !!document.querySelector(".sc-fab");
+      var be = !!document.querySelector('.sc-fab');
       if (pe && !be) updateFab();
       else if (!pe && be) {
-        document.querySelectorAll(".sc-fab").forEach(function (el) {
+        document.querySelectorAll('.sc-fab').forEach(function (el) {
           el.remove();
         });
       }
@@ -2890,16 +2932,19 @@
       var btn = bg.querySelector(
         'button[aria-label*="Close"], button[aria-label*="Closing"]',
       );
-      if (btn) btn.click();
+      if (btn)
+        btn.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true }),
+        );
     }).observe(document.body, { childList: true, subtree: true });
   }
 
-  if (document.readyState === "loading")
-    document.addEventListener("DOMContentLoaded", function () {
+  if (document.readyState === 'loading')
+    document.addEventListener('DOMContentLoaded', function () {
       setTimeout(init, 800);
     });
   else setTimeout(init, 800);
-  window.addEventListener("load", function () {
+  window.addEventListener('load', function () {
     setTimeout(refresh, 1500);
   });
 })();

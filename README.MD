@@ -567,5 +567,22 @@ Skill-Capped replaced its `data-name`-attribute markup with hashed CSS-in-JS cla
 * Multi-lesson VOD review / smurf commentary *courses* reuse the same syllabus component as regular courses, so no separate handling was needed there
 * Standalone commentary videos (`/lol/commentaries/{id}` — a single VOD review with no episode list) are a distinct, simpler page: added `/commentaries/{id}` to video-id-from-URL detection and an `isVideoPage()` check that recognizes this URL pattern even without the `[data-player-object]` DOM marker, plus a `document.title` fallback for title extraction since there's no syllabus heading on this page
 * **Modal auto-dismiss** — the redesign introduced a `[data-name="Modal Background"]` popup that can appear over the page; it's now removed on refresh and force-closed (via its Close button, or removed directly) as soon as a `MutationObserver` sees it appear
-* **Syllabus click hijacking** — lesson rows are now full-page-navigation links in the new markup, so clicking one no longer opens the custom overlay on its own; a capture-phase click listener on each `button[data-syllabus-lesson-row]` intercepts the click before React's own handler runs and opens the custom player instead (falls back to the site's own navigation if a video id can't be resolved)
+* **Syllabus click hijacking** — lesson rows are now full-page-navigation links in the new markup, so clicking one no longer opens the custom overlay on its own; a capture-phase click listener on each `button[data-syllabus-lesson-row]` intercepts the click before React's own handler runs and opens the custom player instead (falls back to the site's own navigation if a video id can't be resolved). Guarded with `e.isTrusted` so the script's own synthetic `.click()` calls (used to sync the site's background state during in-overlay navigation) pass through instead of re-triggering the overlay
 * CDN/stream URLs are unchanged (`d13z5uuzt1wkbz.cloudfront.net`) — only the surrounding page markup changed
+
+### Fixed after code review
+
+* Fixed a recursive overlay rebuild: `loadVideo()`'s background `cards[ci].click()` (to sync the site's own state) was re-entering the new syllabus-hijack handler, tearing down and rebuilding the just-updated overlay and leaving an orphaned HLS/video instance running. Fixed with the `e.isTrusted` guard above
+* Removed a second, undebounced `MutationObserver` added for modal dismissal; merged into the existing single debounced observer (kept since v10.3) and consolidated with `dismissModal()`, which now tries the modal's own Close button before falling back to removing it directly
+* Duration parsing in `parseLessonRow()` now matches `H:MM:SS` as well as `MM:SS`
+* Bulk download no longer recurses synchronously when skipping an episode with no resolvable id
+
+---
+
+## v12.4 — Downloads, New Browse URLs & Course Cards
+
+* **Downloads fixed** — downloads now use the video currently playing in the overlay instead of the one it was opened with, so MP4/TS downloads, the copied M3U8 URL and quality switching all follow in-place episode swaps. The saved filename is the current episode's title
+* **New lesson URLs** — lessons now live at `/{game}/browse/all/{courseId}/{videoId}`; the video id is read from the last segment, and these URLs count as video pages in `isVideoPage()`
+* **Course-card Watch buttons** — browse cards are now `<button>`s inside `div[data-course-uuid]` with no video id, so the inline **Watch** button opens the course's first lesson and launches the player once the lesson URL resolves. Direct lesson links (`a[href*="/browse/all/"]`, excluding the hero carousel) still get a Watch/Resume/Watched button with the video id from the href
+* **Modal dismissal** — the popup is closed through its own Close button with a dispatched bubbling `MouseEvent` so React's handler receives it, falling back to removing it
+* Floating resume bar moved right so it no longer overlaps the site's header
